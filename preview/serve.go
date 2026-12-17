@@ -123,7 +123,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if redirect.Permanent {
 					code = http.StatusMovedPermanently
 				}
-				http.Redirect(w, r, to, code)
+				http.Redirect(w, r, appendRedirectQuery(to, r.URL.RawQuery), code)
 				return
 			}
 		}
@@ -154,6 +154,20 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}(f)
 
 	http.ServeContent(w, r, realp, time.Now(), f)
+}
+
+// Keep the raw query intact, including repeated keys and their original escaping.
+func appendRedirectQuery(target, rawQuery string) string {
+	if rawQuery == "" {
+		return target
+	}
+	base, _, _ := strings.Cut(target, "#")
+	fragment := target[len(base):]
+	path, query, _ := strings.Cut(base, "?")
+	if query != "" {
+		query += "&"
+	}
+	return path + "?" + query + rawQuery + fragment
 }
 
 func sendFormByMail(r *http.Request, to string) error {
