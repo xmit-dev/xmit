@@ -11,7 +11,7 @@ archives:
 
 brews:
 - repository:
-    owner: xmit-co
+    owner: xmit-dev
     name: homebrew-tap
   description: 'Launch static websites on xmit.co'
   homepage: https://xmit.co/
