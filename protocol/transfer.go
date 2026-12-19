@@ -141,7 +141,8 @@ type BundleDownloadResponse struct {
 
 type PartsDownloadRequest struct {
 	Request
-	Hashes []Hash `cbor:"6,keyasint,omitempty"`
+	Hashes   []Hash `cbor:"6,keyasint,omitempty"`
+	MaxBytes int    `cbor:"7,keyasint,omitempty"`
 }
 
 type PartsDownloadResponse struct {
@@ -577,12 +578,16 @@ type ParallelDownloader struct {
 	clients   []*http.Client
 	baseURL   string
 	encMode   cbor.EncMode
+	encoder   *zstd.Encoder
 	sem       chan struct{} // semaphore for concurrent downloads
 	clientIdx atomic.Uint64 // round-robin index for client selection
 }
 
 // NewParallelDownloader creates a downloader that spreads requests across IPs
 func NewParallelDownloader(baseURL string, concurrency int) (*ParallelDownloader, error) {
+	if concurrency < 1 {
+		return nil, fmt.Errorf("download concurrency must be positive")
+	}
 	clients, err := resolveClients(baseURL)
 	if err != nil {
 		return nil, err
@@ -593,93 +598,73 @@ func NewParallelDownloader(baseURL string, concurrency int) (*ParallelDownloader
 		return nil, fmt.Errorf("failed to create cbor encoder: %w", err)
 	}
 
+	// Requests are mostly hashes. Reuse a fast encoder instead of building a
+	// best-compression writer for every request. EncodeAll is concurrency-safe.
+	encoder, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create zstd writer: %w", err)
+	}
 	return &ParallelDownloader{
 		clients: clients,
 		baseURL: baseURL,
 		encMode: encMode,
+		encoder: encoder,
 		sem:     make(chan struct{}, concurrency),
 	}, nil
 }
 
-// DownloadBundle downloads a bundle using a round-robin client
+// DownloadBundle downloads the manifest of the requested upload.
 func (p *ParallelDownloader) DownloadBundle(key, domain, id string) (*BundleDownloadResponse, error) {
-	payload, err := encodeRequest(p.encMode, &BundleDownloadRequest{
-		Request: Request{
-			Key:    key,
-			Domain: domain,
-		},
-		ID: id,
-	})
+	var response BundleDownloadResponse
+	err := p.download(bundleDownloadEndpoint, BundleDownloadRequest{
+		Request: Request{Key: key, Domain: domain},
+		ID:      id,
+	}, &response)
 	if err != nil {
 		return nil, err
 	}
-
-	clientIdx := int(p.clientIdx.Add(1)-1) % len(p.clients)
-	client := p.clients[clientIdx]
-
-	req, err := http.NewRequest("POST", p.baseURL+bundleDownloadEndpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/cbor+zstd")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to post to %s: %w", bundleDownloadEndpoint, err)
-	}
-
-	if resp.StatusCode != 200 {
-		resp.Body.Close()
-		return nil, fmt.Errorf("unexpected status code %d from %s", resp.StatusCode, bundleDownloadEndpoint)
-	}
-
-	var r BundleDownloadResponse
-	if err = decodeResponse(resp.Body, &r); err != nil {
-		return nil, err
-	}
-	return &r, nil
+	return &response, nil
 }
 
-// DownloadParts downloads parts using a round-robin client selection
+// DownloadParts may return fewer parts than requested. The manifest has no
+// file sizes, so ask the server to limit each batch to 10 MiB or one large file.
 func (p *ParallelDownloader) DownloadParts(key, domain string, hashes []Hash) (*PartsDownloadResponse, error) {
-	// Acquire semaphore
+	var response PartsDownloadResponse
+	err := p.download(partsDownloadEndpoint, PartsDownloadRequest{
+		Request:  Request{Key: key, Domain: domain},
+		Hashes:   hashes,
+		MaxBytes: 10 << 20,
+	}, &response)
+	if err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
+func (p *ParallelDownloader) download(endpoint string, request, response any) error {
 	p.sem <- struct{}{}
 	defer func() { <-p.sem }()
 
-	// Select client in round-robin fashion
-	clientIdx := int(p.clientIdx.Add(1)-1) % len(p.clients)
-	client := p.clients[clientIdx]
-
-	payload, err := encodeRequest(p.encMode, &PartsDownloadRequest{
-		Request: Request{
-			Key:    key,
-			Domain: domain,
-		},
-		Hashes: hashes,
-	})
+	data, err := p.encMode.Marshal(request)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("failed to encode request: %w", err)
 	}
-
-	req, err := http.NewRequest("POST", p.baseURL+partsDownloadEndpoint, bytes.NewReader(payload))
+	payload := p.encoder.EncodeAll(data, nil)
+	req, err := http.NewRequest(http.MethodPost, p.baseURL+endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return fmt.Errorf("failed to create request: %w", err)
 	}
+	// xmit/0 mirrors the request's compression for the entire response.
 	req.Header.Set("Content-Type", "application/cbor+zstd")
 
+	client := p.clients[(p.clientIdx.Add(1)-1)%uint64(len(p.clients))]
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to post to %s: %w", partsDownloadEndpoint, err)
+		return fmt.Errorf("failed to post to %s: %w", endpoint, err)
 	}
-
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("unexpected status code %d from %s", resp.StatusCode, partsDownloadEndpoint)
+		return fmt.Errorf("unexpected status code %d from %s", resp.StatusCode, endpoint)
 	}
-
-	var r PartsDownloadResponse
-	if err = decodeResponse(resp.Body, &r); err != nil {
-		return nil, err
-	}
-	return &r, nil
+	return decodeResponse(resp.Body, response)
 }
