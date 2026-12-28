@@ -16,7 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/titanous/json5"
-	"github.com/xmit-co/xmit/config"
+	"github.com/xmit-dev/xmit/config"
 )
 
 type handler struct {

@@ -2,7 +2,13 @@
 
 Upload and download sites with [xmit](https://xmit.co).
 
-Usage:
+## Install with Go
+
+```sh
+go install github.com/xmit-dev/xmit@latest
+```
+
+## Usage
 
 ```
 $ xmit set-key

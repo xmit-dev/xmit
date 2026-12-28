@@ -1,4 +1,4 @@
-module github.com/xmit-co/xmit
+module github.com/xmit-dev/xmit
 
 go 1.26.0
 

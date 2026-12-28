@@ -14,7 +14,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/klauspost/compress/zstd"
-	"github.com/xmit-co/xmit/protocol"
+	"github.com/xmit-dev/xmit/protocol"
 	"github.com/zeebo/blake3"
 )
 

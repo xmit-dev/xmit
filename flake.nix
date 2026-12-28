@@ -15,7 +15,7 @@
           };
           packages.default = pkgs.buildGoModule {
             pname = "xmit";
-            version = "0.5.4";
+            version = "0.5.5";
             src = ./.;
             vendorHash = "sha256-f2n47pxN3T6JPQsNVOzVfUGWOcciIjHpBt+/zt+DdlQ=";
           };

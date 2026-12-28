@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/xmit-co/xmit/protocol"
+	"github.com/xmit-dev/xmit/protocol"
 	"github.com/zeebo/blake3"
 )
 

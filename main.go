@@ -8,7 +8,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/xmit-co/xmit/preview"
+	"github.com/xmit-dev/xmit/preview"
 	"golang.org/x/term"
 )
 

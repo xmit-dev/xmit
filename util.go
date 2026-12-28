@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 
-	"github.com/xmit-co/xmit/protocol"
+	"github.com/xmit-dev/xmit/protocol"
 )
 
 func chunkSlice(data [][]byte, maxSize int) [][][]byte {
